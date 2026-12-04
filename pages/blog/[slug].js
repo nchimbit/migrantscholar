@@ -77,20 +77,272 @@ function extractFAQSchema(content) {
 }
 
 function mdToHtml(md) {
-  return md
-    .replace(/^### (.+)$/gm,"<h3 style='font-size:1rem;font-weight:700;color:#0D6E6E;margin:1.5rem 0 .5rem'>$1</h3>")
-    .replace(/^## (.+)$/gm,"<h2 style='font-size:1.15rem;font-weight:800;color:#0A2A2A;margin:2rem 0 .625rem;padding-bottom:.5rem;border-bottom:2px solid #E6F4F1'>$1</h2>")
-    .replace(/\*\*(.+?)\*\*/g,"<strong style='font-weight:700;color:#0A2A2A'>$1</strong>")
-    .replace(/\*(.+?)\*/g,"<em>$1</em>")
-    .replace(/\[(.+?)\]\((.+?)\)/g,'<a href="$2" target="_blank" rel="noopener" style="color:#0D6E6E;text-decoration:underline;font-weight:600">$1</a>')
-    .replace(/^- (.+)$/gm,"<li style='margin-bottom:.35rem;color:#374151'>$1</li>")
-    .replace(/^(\d+)\. (.+)$/gm,"<li style='margin-bottom:.35rem;color:#374151'>$2</li>")
-    .replace(/(<li.*<\/li>\n?)+/g,m=>`<ul style='padding-left:1.5rem;margin:.75rem 0'>${m}</ul>`)
-    .replace(/\n\n/g,"</p><p style='margin-bottom:1rem;color:#374151;font-size:14px;line-height:1.75'>")
-    .replace(/^(?!<[hup])(.+)$/gm,"<p style='margin-bottom:1rem;color:#374151;font-size:14px;line-height:1.75'>$1</p>")
-    .replace(/<p style[^>]+><\/p>/g,"");
-}
+  const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+  const html = [];
+  let paragraph = [];
+  let listType = null;
+  let tableRows = [];
+  let inTable = false;
 
+  const escapeHtml = (value) =>
+    String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
+  const inline = (value) => {
+    let text = escapeHtml(value);
+
+    text = text.replace(
+      /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+      '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:#0D6E6E;text-decoration:underline;font-weight:600">$1</a>'
+    );
+
+    text = text.replace(
+      /\*\*(.+?)\*\*/g,
+      '<strong style="font-weight:700;color:#0A2A2A">$1</strong>'
+    );
+
+    text = text.replace(
+      /(?<!\*)\*([^*]+)\*(?!\*)/g,
+      "<em>$1</em>"
+    );
+
+    return text;
+  };
+
+  const closeList = () => {
+    if (!listType) return;
+    html.push(`</${listType}>`);
+    listType = null;
+  };
+
+  const closeParagraph = () => {
+    if (!paragraph.length) return;
+
+    html.push(
+      `<p style="margin-bottom:1rem;color:#374151;font-size:14px;line-height:1.75">${inline(paragraph.join(" "))}</p>`
+    );
+
+    paragraph = [];
+  };
+
+  const closeTable = () => {
+    if (!inTable || !tableRows.length) return;
+
+    const header = tableRows[0];
+    const body = tableRows.slice(1);
+
+    let tableHtml = `
+      <div style="overflow-x:auto;margin:1.25rem 0">
+        <table style="width:100%;border-collapse:collapse;font-size:14px">
+          <thead>
+            <tr>
+    `;
+
+    header.forEach((cell) => {
+      tableHtml += `
+        <th style="text-align:left;padding:.75rem;border:1px solid #E5E7EB;background:#F0F9F7;font-weight:700;color:#0A2A2A">
+          ${inline(cell)}
+        </th>
+      `;
+    });
+
+    tableHtml += `
+            </tr>
+          </thead>
+          <tbody>
+    `;
+
+    body.forEach((row) => {
+      tableHtml += "<tr>";
+
+      row.forEach((cell) => {
+        tableHtml += `
+          <td style="padding:.75rem;border:1px solid #E5E7EB;color:#374151;vertical-align:top">
+            ${inline(cell)}
+          </td>
+        `;
+      });
+
+      tableHtml += "</tr>";
+    });
+
+    tableHtml += `
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    html.push(tableHtml);
+
+    tableRows = [];
+    inTable = false;
+  };
+
+  const isTableRow = (line) =>
+    /^\s*\|.*\|\s*$/.test(line);
+
+  const isTableSeparator = (line) =>
+    /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/.test(line);
+
+  const parseTableRow = (line) =>
+    line
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((cell) => cell.trim());
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      closeParagraph();
+
+      if (inTable) {
+        closeTable();
+      }
+
+      continue;
+    }
+
+    if (
+      /^(\*\s*){3,}$/.test(trimmed) ||
+      /^(-\s*){3,}$/.test(trimmed) ||
+      /^(_\s*){3,}$/.test(trimmed)
+    ) {
+      closeParagraph();
+      closeList();
+      closeTable();
+
+      html.push(
+        '<hr style="border:0;border-top:1px solid #E6F4F1;margin:2rem 0">'
+      );
+
+      continue;
+    }
+
+    if (isTableRow(line)) {
+      const nextLine = lines[i + 1] || "";
+
+      if (!inTable && isTableSeparator(nextLine)) {
+        closeParagraph();
+        closeList();
+
+        tableRows = [parseTableRow(line)];
+        inTable = true;
+
+        i++;
+        continue;
+      }
+
+      if (inTable) {
+        tableRows.push(parseTableRow(line));
+        continue;
+      }
+    }
+
+    if (inTable) {
+      closeTable();
+    }
+
+    let match = trimmed.match(/^###\s+(.+)$/);
+
+    if (match) {
+      closeParagraph();
+      closeList();
+
+      html.push(
+        `<h3 style="font-size:1rem;font-weight:700;color:#0D6E6E;margin:1.5rem 0 .5rem">${inline(match[1])}</h3>`
+      );
+
+      continue;
+    }
+
+    match = trimmed.match(/^##\s+(.+)$/);
+
+    if (match) {
+      closeParagraph();
+      closeList();
+
+      html.push(
+        `<h2 style="font-size:1.15rem;font-weight:800;color:#0A2A2A;margin:2rem 0 .625rem;padding-bottom:.5rem;border-bottom:2px solid #E6F4F1">${inline(match[1])}</h2>`
+      );
+
+      continue;
+    }
+
+    match = trimmed.match(/^#\s+(.+)$/);
+
+    if (match) {
+      closeParagraph();
+      closeList();
+
+      html.push(
+        `<h1 style="font-size:1.5rem;font-weight:800;color:#0A2A2A;margin:2rem 0 1rem">${inline(match[1])}</h1>`
+      );
+
+      continue;
+    }
+
+    match = trimmed.match(/^[-*]\s+(.+)$/);
+
+    if (match) {
+      closeParagraph();
+
+      if (listType !== "ul") {
+        closeList();
+
+        html.push(
+          '<ul style="padding-left:1.5rem;margin:.75rem 0">'
+        );
+
+        listType = "ul";
+      }
+
+      html.push(
+        `<li style="margin-bottom:.35rem;color:#374151">${inline(match[1])}</li>`
+      );
+
+      continue;
+    }
+
+    match = trimmed.match(/^\d+\.\s+(.+)$/);
+
+    if (match) {
+      closeParagraph();
+
+      if (listType !== "ol") {
+        closeList();
+
+        html.push(
+          '<ol style="padding-left:1.5rem;margin:.75rem 0">'
+        );
+
+        listType = "ol";
+      }
+
+      html.push(
+        `<li style="margin-bottom:.35rem;color:#374151">${inline(match[1])}</li>`
+      );
+
+      continue;
+    }
+
+    closeList();
+    paragraph.push(trimmed);
+  }
+
+  closeParagraph();
+  closeList();
+  closeTable();
+
+  return html.join("\n");
+}
 export default function BlogPost({ post, related }) {
   if (!post) return null;
   const c = countryColors[post.country] || {bg:"#0D6E6E"};

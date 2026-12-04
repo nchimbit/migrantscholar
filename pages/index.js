@@ -2,6 +2,8 @@ import Head from "next/head";
 import Link from "next/link";
 import { useState } from "react";
 import { Navbar, Footer } from "../components/Layout";
+import StatsStrip from "../components/home/StatsStrip";
+import LatestScholarships from "../components/home/LatestScholarships";
 import { getAllPosts, getAllCountries, formatDate } from "../lib/posts";
 
 const countryColors = {
@@ -362,6 +364,8 @@ export default function Home({ posts, totalCountries, trending }) {
         </div>
       </div>
 
+      <StatsStrip posts={posts.length} countries={totalCountries} universities={15} />
+      <LatestScholarships posts={posts.slice(0,6)} />
       <Footer />
     </>
   );
@@ -376,5 +380,6 @@ export async function getStaticProps() {
     if (!seen[p.country]) { seen[p.country] = true; return true; }
     return false;
   }).slice(0, 5);
-  return { props: { posts, totalCountries: countries.length, trending }, revalidate: 3600 };
+  const slim = (p) => ({ slug: p.slug, title: p.title, country: p.country, type: p.type || "", date: p.date, deadline: p.deadline || "", lastReviewed: p.lastReviewed || "", readingTime: p.readingTime || 0, excerpt: (p.excerpt || "").slice(0, 100) });
+  return { props: { posts: posts.map(slim), totalCountries: countries.length, trending: trending.map(slim) }, revalidate: 3600 };
 }

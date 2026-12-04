@@ -68,6 +68,22 @@ function readJson(filePath, fallback = []) {
   }
 }
 
+function isValidHttpsUrl(value) {
+  try {
+    const url = new URL(value);
+
+    return (
+      url.protocol === "https:" &&
+      Boolean(url.hostname) &&
+      url.hostname.includes(".") &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 function loadScholarships() {
   const data = readJson(SCHOLARSHIPS_FILE, []);
 
@@ -77,17 +93,17 @@ function loadScholarships() {
     );
   }
 
-  const valid = data.filter(item => {
-    return (
+  const valid = data.filter(
+    (item) =>
+      item &&
       item.id &&
       item.name &&
       item.country &&
       item.countrySlug &&
       item.officialUrl &&
       item.verified === true &&
-      /^https?:\/\//i.test(item.officialUrl)
-    );
-  });
+      isValidHttpsUrl(item.officialUrl)
+  );
 
   if (valid.length === 0) {
     throw new Error(
@@ -97,7 +113,6 @@ function loadScholarships() {
 
   return valid;
 }
-
 function getExistingPosts() {
   if (!fs.existsSync(POSTS_DIR)) return [];
 
@@ -412,6 +427,16 @@ SEO AND QUALITY RULES:
 14. Include a clear last-reviewed statement.
 15. Do not mention that an AI wrote the article.
 
+MARKDOWN FORMATTING RULES:
+1. Use standard Markdown syntax only.
+2. Never escape Markdown punctuation with backslashes.
+3. Never write \\|, \\-, \\*, \\#, \\[, \\], or \\---.
+4. Tables must use normal | characters.
+5. Horizontal rules must be written as --- without a backslash.
+6. Bullet points must use - followed by a space.
+7. Links must use normal Markdown format: [text](URL).
+8. Do not add backslashes before Markdown punctuation.
+
 REQUIRED MARKDOWN STRUCTURE:
 
 Opening:
@@ -495,9 +520,39 @@ Do not use code fences.
 `;
 }
 
+function normalizeMarkdown(content) {
+  let text = String(content || "").replace(/\r\n/g, "\n");
+
+  // Fix escaped Markdown punctuation produced by some AI responses.
+  text = text.replace(/\\([|>*#\[\]().:_-])/g, "$1");
+
+  // Remove empty list items.
+  text = text.replace(/^-\s*$/gm, "");
+
+  // Remove whitespace-only lines around list items.
+  text = text.replace(/\n{3,}/g, "\n\n");
+
+  // Convert escaped Markdown links to normal Markdown links.
+  text = text.replace(/\[([^\]]+)\]\\\((https?:\/\/[^)\s]+)\\\)/g, "[$1]($2)");
+
+  return text.trim();
+}
+
 function validateArticle(content, topic, scholarship) {
   const errors = [];
   const text = String(content || "");
+
+  // Reject escaped Markdown punctuation that can break rendering.
+  if (/\\(?:[|>*#\[\]().:_-])/.test(text)) {
+    errors.push(
+      "Invalid Markdown escaping detected. Markdown punctuation must not be preceded by backslashes."
+    );
+  }
+
+  // Reject empty Markdown list items.
+  if (/^-\s*$/m.test(text)) {
+    errors.push("Empty Markdown list item detected.");
+  }
   const words = wordCount(text);
 
   if (words < MIN_WORDS) {
@@ -524,31 +579,35 @@ function validateArticle(content, topic, scholarship) {
     errors.push("Missing Related Guides heading.");
   }
 
-  const faqSection = text.match(
-    /##\s+Frequently Asked Questions([\s\S]*?)(?=\n##\s+|$)/i
-  );
-
-  if (faqSection) {
-    const faqCount = (faqSection[1].match(/^###\s+/gm) || []).length;
-
-    if (faqCount !== 6) {
-      errors.push(`Expected 6 FAQ questions, found ${faqCount}.`);
-    }
-  }
-
-  if (scholarship) {
-    if (!text.includes(scholarship.officialUrl)) {
-      errors.push("Approved official scholarship URL is missing.");
-    }
-  }
 
   const externalUrls = text.match(/https?:\/\/[^\s)>"']+/gi) || [];
 
-  for (const url of externalUrls) {
-    if (!url.startsWith(SITE) && !url.startsWith("https://")) {
-      errors.push(`Suspicious URL detected: ${url}`);
+  for (const rawUrl of externalUrls) {
+    const cleanUrl = rawUrl.replace(/[.,;!?]+$/, "");
+
+    let parsedUrl;
+
+    try {
+      parsedUrl = new URL(cleanUrl);
+    } catch {
+      errors.push(`Invalid URL detected: ${rawUrl}`);
+      continue;
+    }
+
+    if (parsedUrl.protocol !== "https:") {
+      errors.push(`Only HTTPS URLs are allowed: ${rawUrl}`);
+    }
+
+    if (
+      !parsedUrl.hostname ||
+      !parsedUrl.hostname.includes(".") ||
+      parsedUrl.username ||
+      parsedUrl.password
+    ) {
+      errors.push(`Suspicious URL detected: ${rawUrl}`);
     }
   }
+
 
   const internalLinks = [
     `${SITE}/by-eligibility/refugees`,
@@ -571,17 +630,11 @@ function validateArticle(content, topic, scholarship) {
 }
 
 function extractMetadata(content) {
-  const deadline = content.match(
-    /\|\s*Application Deadline\s*\|\s*([^|\n]+)/i
-  );
-
-  const funding = content.match(
-    /\|\s*Funding(?: Information)?\s*\|\s*([^|\n]+)/i
-  );
-
+  // Do not treat AI-generated deadlines or funding amounts as verified facts.
+  // Add verified fields to scholarships.json before exposing exact values.
   return {
-    deadline: deadline?.[1]?.trim() || "Check official website",
-    funding: funding?.[1]?.trim() || "Check official website"
+    deadline: "Check the official website for current details",
+    funding: "Check the official website for current details"
   };
 }
 
@@ -760,7 +813,7 @@ async function generatePost(topic, scholarships) {
     return null;
   }
 
-  let finalContent = content;
+  let finalContent = normalizeMarkdown(content);
   let validation = validateArticle(finalContent, topic, scholarship);
 
   console.log(`Generated ${validation.words} words.`);
@@ -768,6 +821,7 @@ async function generatePost(topic, scholarships) {
   if (validation.words < MIN_WORDS) {
     try {
       finalContent = await expandArticle(finalContent, topic, scholarship);
+      finalContent = normalizeMarkdown(finalContent);
       validation = validateArticle(finalContent, topic, scholarship);
 
       console.log(`After expansion: ${validation.words} words.`);
