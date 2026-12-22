@@ -246,7 +246,7 @@ export function Footer() {
                 ["FAQ","/faq"],
                 ["Glossary","/glossary"],
                 ["Contact Us","/about"],
-                ["Privacy Policy","/privacy"],
+                ["Contact","/contact"],["Privacy Policy","/privacy"],
                 ["Terms of Use","/terms"],
                 ["About Us","/about"],
                 ["Sitemap","/sitemap.xml"],
@@ -274,7 +274,7 @@ export function Footer() {
           <div style={{borderTop:"1px solid rgba(255,255,255,.1)",paddingTop:"1.25rem",display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:"1rem"}}>
             <span style={{fontSize:"11px",color:"rgba(255,255,255,.5)"}}>© 2026 Scholarship for Migrants. All rights reserved.</span>
             <div style={{display:"flex",gap:"1rem",flexWrap:"wrap"}}>
-              {[["FAQ","/faq"],["Privacy Policy","/privacy"],["Terms of Use","/terms"],["Sitemap","/sitemap.xml"]].map(([label,href])=>(
+              {[["FAQ","/faq"],["Contact","/contact"],["Privacy Policy","/privacy"],["Terms of Use","/terms"],["Sitemap","/sitemap.xml"]].map(([label,href])=>(
                 <a key={label} href={href} style={{fontSize:"11px",color:"rgba(255,255,255,.5)",textDecoration:"none"}}>{label}</a>
               ))}
             </div>
