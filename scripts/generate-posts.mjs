@@ -169,6 +169,7 @@ async function callAI(messages, maxTokens = 4000, attempt = 0) {
       model: MODEL,
       max_tokens: maxTokens,
       temperature: 0.2,
+      reasoning_effort: "low",
       messages
     });
 
@@ -297,7 +298,7 @@ Return ONLY valid JSON in this format:
   ];
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const raw = await callAI(messages, 2500);
+    const raw = await callAI(messages, 6000);
     const parsed = parseJsonResponse(raw);
 
     if (parsed && Array.isArray(parsed.topics)) {
@@ -307,7 +308,9 @@ Return ONLY valid JSON in this format:
     }
 
     console.error(
-      `Invalid topics JSON received (attempt ${attempt + 1}/2).`
+      `Invalid topics JSON received (attempt ${attempt + 1}/2). ` +
+      `Raw length: ${String(raw).length}. First 300 chars: ` +
+      JSON.stringify(String(raw).slice(0, 300))
     );
 
     if (attempt === 0) {
